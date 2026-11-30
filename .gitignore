@@ -1,0 +1,9 @@
+# Virtual environment & cache Python
+.venv/
+__pycache__/
+*.pyc
+
+# Kunci rahasia & hasil uji lokal
+*.pem
+*stego_key*
+ktm_stego_*.png
