@@ -6,4 +6,5 @@ __pycache__/
 # Kunci rahasia & hasil uji lokal
 *.pem
 *stego_key*
+!stego_key.example.txt
 ktm_stego_*.png
