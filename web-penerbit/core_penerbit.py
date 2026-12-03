@@ -1,6 +1,5 @@
 import os
 import io
-import base64
 import hashlib
 import numpy as np
 from PIL import Image
@@ -12,6 +11,7 @@ PSS_PADDING = padding.PSS(
     mgf=padding.MGF1(HASH_ALG),
     salt_length=padding.PSS.MAX_LENGTH,
 )
+
 
 def buat_kunci_baru():
     """Membangkitkan pasangan kunci RSA-2048 (PEM) dan stego_key (32 byte)."""
@@ -50,12 +50,13 @@ def parse_stego_key(hex_str: str) -> bytes:
         raise ValueError("Stego key harus berukuran tepat 32 byte (64 karakter hex).")
     return kunci_bytes
 
+
 def tanda_tangani_rsa(plaintext: str, priv_key) -> str:
-    """Membuat digital signature RSA-PSS (SHA-256) dalam format Base64 URL-Safe."""
+    """Membuat digital signature RSA-PSS (SHA-256) dalam format Hex."""
     pesan_bytes = plaintext.encode("utf-8")
     signature_bytes = priv_key.sign(pesan_bytes, PSS_PADDING, HASH_ALG)
-    signature_b64 = base64.urlsafe_b64encode(signature_bytes).decode("ascii")
-    return signature_b64
+    return signature_bytes.hex()
+
 
 def _urutan_posisi_lsb(jumlah_slot: int, jumlah_bit: int, stego_key: bytes) -> np.ndarray:
     """Menghasilkan urutan indeks slot kanal RGB secara acak deterministik dari stego_key."""
@@ -72,26 +73,20 @@ def _urutan_posisi_lsb(jumlah_slot: int, jumlah_bit: int, stego_key: bytes) -> n
 
 
 def sisipkan_lsb(citra: Image.Image, pesan: str, stego_key: bytes) -> tuple[Image.Image, bytes]:
-    """Menyisipkan payload ke LSB citra pada posisi acak dan mengembalikan citra + bytes PNG."""
+    """Menyisipkan payload (header 4-byte panjang byte + data UTF-8) ke LSB citra."""
     citra_rgb = citra.convert("RGB")
     arr = np.array(citra_rgb, dtype=np.uint8)
     flat = arr.reshape(-1)
 
     data_bytes = pesan.encode("utf-8")
-    panjang_bit = len(data_bytes) * 8
+    panjang_byte = len(data_bytes)
+    header_bytes = panjang_byte.to_bytes(4, byteorder="big")
 
-    header_bits = [(panjang_bit >> (31 - i)) & 1 for i in range(32)]
-    data_bits = [
-        (byte_val >> bit_idx) & 1
-        for byte_val in data_bytes
-        for bit_idx in range(7, -1, -1)
-    ]
+    gabungan_bytes = header_bytes + data_bytes
+    bit_arr = np.unpackbits(np.frombuffer(gabungan_bytes, dtype=np.uint8))
 
-    semua_bits = header_bits + data_bits
-    posisi_lsb = _urutan_posisi_lsb(len(flat), len(semua_bits), stego_key)
-
-    for pos, bit in zip(posisi_lsb, semua_bits):
-        flat[pos] = (flat[pos] & 0xFE) | bit
+    posisi_lsb = _urutan_posisi_lsb(len(flat), len(bit_arr), stego_key)
+    flat[posisi_lsb] = (flat[posisi_lsb] & 0xFE) | bit_arr
 
     arr_stego = flat.reshape(arr.shape)
     img_stego = Image.fromarray(arr_stego)

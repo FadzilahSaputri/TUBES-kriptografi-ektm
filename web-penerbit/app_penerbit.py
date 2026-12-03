@@ -128,7 +128,7 @@ if st.button("Terbitkan e-KTM Terproteksi", type="primary"):
             st.subheader("2. Detail Hasil Penerbitan")
             st.write(f"**Plaintext:** `{plaintext}`")
             st.write(f"**Total Panjang Payload:** `{len(signed_payload)} karakter` (`{len(signed_payload.encode('utf-8')) * 8} bit`)")
-            with st.expander("Lihat Digital Signature (Base64 URL-Safe)"):
+            with st.expander("Lihat Digital Signature (Hex)"):
                 st.code(signature_b64, language="text")
 
             st.subheader("3. Perbandingan Citra")
