@@ -104,7 +104,17 @@ if file_ktm_uji is not None:
             payload_ekstrak = ekstrak_lsb(citra_uji, stego_key_bytes)
             bagian = payload_ekstrak.split("|", 2)
 
-            if len(bagian) == 3:
+            struktur_valid = (
+                len(bagian) == 3
+                and bagian[0].strip().isdigit()
+                and len(bagian[1].strip()) > 0
+                and "\ufffd" not in bagian[1]
+                and bagian[1].isprintable()
+                and len(bagian[2].strip()) == 512
+                and all(c in "0123456789abcdefABCDEF" for c in bagian[2].strip())
+            )
+
+            if struktur_valid:
                 nim_uji, nama_uji, sig_uji = bagian
                 plaintext_uji = f"{nim_uji}|{nama_uji}"
                 is_valid = verifikasi_rsa(plaintext_uji, sig_uji, pub_key)
@@ -128,7 +138,7 @@ if file_ktm_uji is not None:
                 st.error(
                     "STATUS: **TIDAK VALID / PALSU** — Citra telah dimodifikasi, dikompresi, tidak memiliki tanda tangan digital, atau kunci tidak cocok."
                 )
-                if len(bagian) == 3:
+                if struktur_valid:
                     st.info(
                         f"Catatan: Ditemukan struktur teks (`NIM: {nim_uji}`, `Nama: {nama_uji}`), "
                         "namun verifikasi kriptografi RSA gagal (data/piksel berubah atau Public Key berbeda)."
