@@ -122,7 +122,7 @@ if file_ktm_uji is not None:
                 with col_res2:
                     st.metric("Nama Mahasiswa", nama_uji)
 
-                with st.expander("Lihat Detail Digital Signature (Base64 URL-Safe)"):
+                with st.expander("Lihat Detail Digital Signature (Hex)"):
                     st.code(sig_uji, language="text")
             else:
                 st.error(
