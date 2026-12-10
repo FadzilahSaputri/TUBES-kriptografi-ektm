@@ -1,4 +1,3 @@
-import base64
 import hashlib
 import numpy as np
 from PIL import Image
@@ -26,11 +25,11 @@ def parse_stego_key(hex_str: str) -> bytes:
     return kunci_bytes
 
 
-def verifikasi_rsa(plaintext: str, signature_b64: str, pub_key) -> bool:
-    """Memverifikasi digital signature RSA-PSS (SHA-256) format Base64 URL-Safe."""
+def verifikasi_rsa(plaintext: str, signature_hex: str, pub_key) -> bool:
+    """Memverifikasi digital signature RSA-PSS (SHA-256) format Hex."""
     try:
         pesan_bytes = plaintext.encode("utf-8")
-        signature_bytes = base64.urlsafe_b64decode(signature_b64.strip().encode("ascii"))
+        signature_bytes = bytes.fromhex(signature_hex.strip())
         pub_key.verify(signature_bytes, pesan_bytes, PSS_PADDING, HASH_ALG)
         return True
     except (InvalidSignature, ValueError, Exception):
@@ -43,16 +42,14 @@ def _urutan_posisi_lsb(jumlah_slot: int, jumlah_bit: int, stego_key: bytes) -> n
         raise ValueError("Ukuran citra terlalu kecil untuk menampung payload.")
 
     digest = hashlib.sha256(stego_key).digest()
-    potongan_digest = digest[:8]
-    seed = int.from_bytes(potongan_digest, byteorder="big")
+    seed = int.from_bytes(digest[:8], byteorder="big")
     rng = np.random.default_rng(seed)
 
-    urutan_acak = rng.permutation(jumlah_slot)
-    return urutan_acak[:jumlah_bit]
+    return rng.permutation(jumlah_slot)[:jumlah_bit]
 
 
 def ekstrak_lsb(citra: Image.Image, stego_key: bytes) -> str:
-    """Mengekstrak header 32-bit (panjang dalam bit) dan payload dari LSB citra."""
+    """Mengekstrak header 32-bit (panjang byte) dan payload UTF-8 dari LSB citra."""
     citra_rgb = citra.convert("RGB")
     arr = np.array(citra_rgb, dtype=np.uint8)
     flat = arr.reshape(-1)
@@ -61,26 +58,18 @@ def ekstrak_lsb(citra: Image.Image, stego_key: bytes) -> str:
     if total_slot < 32:
         return ""
 
+    # Baca 32 bit header pertama untuk mendapatkan panjang_byte
     posisi_header = _urutan_posisi_lsb(total_slot, 32, stego_key)
-    header_bits = [int(flat[pos] & 1) for pos in posisi_header]
+    header_bytes = np.packbits(flat[posisi_header] & 1)
+    panjang_byte = int(header_bytes.view(">u4")[0])
+    total_bit = 32 + (panjang_byte * 8)
 
-    panjang_bit = 0
-    for bit in header_bits:
-        panjang_bit = (panjang_bit << 1) | bit
-
-    total_bit = 32 + panjang_bit
-    if panjang_bit <= 0 or panjang_bit % 8 != 0 or total_bit > total_slot:
+    if panjang_byte <= 0 or total_bit > total_slot:
         return ""
 
+    # Ekstrak payload sesuai urutan PRNG
     posisi_semua = _urutan_posisi_lsb(total_slot, total_bit, stego_key)
     posisi_payload = posisi_semua[32:]
-    payload_bits = [int(flat[pos] & 1) for pos in posisi_payload]
+    packed_bytes = np.packbits(flat[posisi_payload] & 1)
 
-    data_bytes = bytearray()
-    for i in range(0, len(payload_bits), 8):
-        byte_val = 0
-        for bit in payload_bits[i : i + 8]:
-            byte_val = (byte_val << 1) | bit
-        data_bytes.append(byte_val)
-
-    return data_bytes.decode("utf-8", errors="replace")
+    return packed_bytes.tobytes().decode("utf-8", errors="replace")
