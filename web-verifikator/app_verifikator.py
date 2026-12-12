@@ -1,11 +1,10 @@
-import os
 import streamlit as st
 from PIL import Image
 from core_verifikator import (
-    muat_public_key,
+    muat_public_key_dari_angka,
     parse_stego_key,
-    verifikasi_rsa,
-    ekstrak_lsb,
+    rsa_verify,
+    lsb_extract,
 )
 
 st.set_page_config(
@@ -19,57 +18,51 @@ st.caption(
     "dan ekstraksi steganografi Randomized LSB."
 )
 
+DEFAULT_E = "65537"
+DEFAULT_N = (
+    "2706638925300306514993292093746179395830930765324504305285751912332680906776389980334878971215330331"
+    "7789807316637515564991419687020529474756869882594194408129201384486164751167484731982346928557890867"
+    "2249503994442781093592727843464817135468408966460251217922224082880442720980840309260407686394825417"
+    "4137533336096472602986933189192422829714280633052463219769477076238545402189833502819842413229493986"
+    "0215687988119372988538960263063240878115168895198044017048480097963908450742574773712517239539409250"
+    "5691850081239500516100082170031870664498268236761852069579733092880714568907658148057013703594446200"
+    "02232462233523491"
+)
+DEFAULT_STEGO_KEY = "134f9aaff373796f49cb66b7ff930cf92a5d322bcedf79ce045efa1454581248"
+
 with st.sidebar:
     st.header("Konfigurasi Kunci")
-    mode_kunci = st.radio(
-        "Pilih sumber kunci:",
-        ["Muat Otomatis dari Folder Proyek", "Unggah / Input Manual"],
-    )
 
     pub_key = None
     stego_key_bytes = None
 
-    if mode_kunci == "Muat Otomatis dari Folder Proyek":
-        if os.path.exists("public_key.pem") and os.path.exists("stego_key.txt"):
-            try:
-                with open("public_key.pem", "rb") as f:
-                    pub_key = muat_public_key(f.read())
-                with open("stego_key.txt", "r", encoding="utf-8") as f:
-                    stego_key_bytes = parse_stego_key(f.read())
-                st.success("`public_key.pem` dan `stego_key.txt` berhasil dimuat otomatis.")
-            except Exception as e:
-                st.error(f"Gagal memuat file kunci lokal: {e}")
-        else:
-            st.warning(
-                "File `public_key.pem` atau `stego_key.txt` tidak ditemukan di folder proyek. "
-                "Gunakan mode **Unggah / Input Manual**."
+    input_e = st.text_input("Eksponen Publik (e)", value=DEFAULT_E)
+    input_n = st.text_area("Modulus (n)", value=DEFAULT_N, height=100, placeholder="Tempel bilangan bulat Modulus (n)")
+    input_stego = st.text_input(
+        "Kunci Steganografi",
+        value=DEFAULT_STEGO_KEY,
+        placeholder="Tempel 64 karakter hex kunci steganografi",
+    )
+
+    if input_e.strip() and input_n.strip():
+        try:
+            pub_key = muat_public_key_dari_angka(
+                int(input_e.strip()),
+                int(input_n.strip()),
             )
-    else:
-        file_pub = st.file_uploader("Unggah Public Key (.pem)", type=["pem"])
-        input_stego = st.text_input(
-            "Masukkan Stego Key (64 karakter hex)",
-            type="password",
-            placeholder="Tempel isi stego_key.txt di sini",
-        )
+        except Exception as e:
+            st.error(f"Parameter RSA tidak valid: {e}")
 
-        if file_pub is not None:
-            try:
-                pub_key = muat_public_key(file_pub.read())
-                st.success("Public Key berhasil dimuat.")
-            except Exception as e:
-                st.error(f"Gagal memuat Public Key: {e}")
+    if input_stego:
+        try:
+            stego_key_bytes = parse_stego_key(input_stego)
+        except Exception as e:
+            st.error(f"Stego Key tidak valid: {e}")
 
-        if input_stego:
-            try:
-                stego_key_bytes = parse_stego_key(input_stego)
-                st.success("Stego Key valid (32 byte).")
-            except Exception as e:
-                st.error(f"Stego Key tidak valid: {e}")
-
-st.subheader("1. Unggah Berkas e-KTM untuk Diuji")
+st.subheader("Input Data")
 
 file_ktm_uji = st.file_uploader(
-    "Unggah Citra e-KTM Terproteksi (Format wajib .png lossless)",
+    "Unggah Citra e-KTM Terproteksi",
     type=["png"],
     help="Format JPEG/JPG akan merusak bit steganografi LSB dan menyebabkan verifikasi gagal.",
 )
@@ -96,36 +89,23 @@ if file_ktm_uji is not None:
 
     if klik_verifikasi:
         if pub_key is None or stego_key_bytes is None:
-            st.warning("Silakan muat atau unggah Public Key dan Stego Key di sidebar terlebih dahulu.")
+            st.warning("Silakan masukkan Eksponen Publik (e), Modulus (n), dan Stego Key di sidebar terlebih dahulu.")
         else:
             st.divider()
-            st.subheader("2. Hasil Pemeriksaan Autentikasi")
+            st.subheader("Hasil Pemeriksaan")
 
-            payload_ekstrak = ekstrak_lsb(citra_uji, stego_key_bytes)
-            bagian = payload_ekstrak.split("|", 2)
+            payload_lsb = lsb_extract(citra_uji, stego_key_bytes)
+            bagian = payload_lsb.split("|", 2)
 
-            struktur_valid = (
-                len(bagian) == 3
-                and bagian[0].strip().isdigit()
-                and len(bagian[1].strip()) > 0
-                and "\ufffd" not in bagian[1]
-                and bagian[1].isprintable()
-                and len(bagian[2].strip()) == 512
-                and all(c in "0123456789abcdefABCDEF" for c in bagian[2].strip())
-            )
-
-            if struktur_valid:
+            if len(bagian) == 3:
                 nim_uji, nama_uji, sig_uji = bagian
                 plaintext_uji = f"{nim_uji}|{nama_uji}"
-                is_valid = verifikasi_rsa(plaintext_uji, sig_uji, pub_key)
+                status_valid = rsa_verify(plaintext_uji, sig_uji, pub_key)
             else:
                 nim_uji, nama_uji, sig_uji = "", "", ""
-                is_valid = False
+                status_valid = False
 
-            if is_valid:
-                st.success(
-                    "STATUS: **VALID & ASLI** — e-KTM diterbitkan secara resmi oleh SIAKAD ITERA dan citra terbukti utuh."
-                )
+            if status_valid:
                 col_res1, col_res2 = st.columns(2)
                 with col_res1:
                     st.metric("NIM Mahasiswa", nim_uji)
@@ -138,7 +118,7 @@ if file_ktm_uji is not None:
                 st.error(
                     "STATUS: **TIDAK VALID / PALSU** — Citra telah dimodifikasi, dikompresi, tidak memiliki tanda tangan digital, atau kunci tidak cocok."
                 )
-                if struktur_valid:
+                if len(bagian) == 3 and nim_uji.isprintable() and nama_uji.isprintable():
                     st.info(
                         f"Catatan: Ditemukan struktur teks (`NIM: {nim_uji}`, `Nama: {nama_uji}`), "
                         "namun verifikasi kriptografi RSA gagal (data/piksel berubah atau Public Key berbeda)."

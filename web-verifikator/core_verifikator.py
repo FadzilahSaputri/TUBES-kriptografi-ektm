@@ -2,9 +2,10 @@ import hashlib
 import numpy as np
 from PIL import Image
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
+# Atur algoritma hash SHA-256 dan padding PSS agar tanda tangan digital lebih aman
 HASH_ALG = hashes.SHA256()
 PSS_PADDING = padding.PSS(
     mgf=padding.MGF1(HASH_ALG),
@@ -12,9 +13,9 @@ PSS_PADDING = padding.PSS(
 )
 
 
-def muat_public_key(pem_bytes: bytes):
-    """Memuat objek public key RSA dari berkas .pem."""
-    return serialization.load_pem_public_key(pem_bytes)
+def muat_public_key_dari_angka(e: int, n: int):
+    """Merekonstruksi objek RSAPublicKey dari Eksponen Publik (e) dan Modulus (n) tanpa PEM."""
+    return rsa.RSAPublicNumbers(e, n).public_key()
 
 
 def parse_stego_key(hex_str: str) -> bytes:
@@ -25,18 +26,18 @@ def parse_stego_key(hex_str: str) -> bytes:
     return kunci_bytes
 
 
-def verifikasi_rsa(plaintext: str, signature_hex: str, pub_key) -> bool:
+def rsa_verify(plaintext: str, signature_hex: str, pub_key) -> bool:
     """Memverifikasi digital signature RSA-PSS (SHA-256) format Hex."""
     try:
         pesan_bytes = plaintext.encode("utf-8")
         signature_bytes = bytes.fromhex(signature_hex.strip())
         pub_key.verify(signature_bytes, pesan_bytes, PSS_PADDING, HASH_ALG)
         return True
-    except (InvalidSignature, ValueError, Exception):
+    except (InvalidSignature, ValueError):
         return False
 
 
-def _urutan_posisi_lsb(jumlah_slot: int, jumlah_bit: int, stego_key: bytes) -> np.ndarray:
+def _lsb_position(jumlah_slot: int, jumlah_bit: int, stego_key: bytes) -> np.ndarray:
     """Menghasilkan urutan indeks slot kanal RGB secara acak deterministik dari stego_key."""
     if jumlah_bit > jumlah_slot:
         raise ValueError("Ukuran citra terlalu kecil untuk menampung payload.")
@@ -45,10 +46,11 @@ def _urutan_posisi_lsb(jumlah_slot: int, jumlah_bit: int, stego_key: bytes) -> n
     seed = int.from_bytes(digest[:8], byteorder="big")
     rng = np.random.default_rng(seed)
 
-    return rng.permutation(jumlah_slot)[:jumlah_bit]
+    urutan_acak = rng.permutation(jumlah_slot)
+    return urutan_acak[:jumlah_bit]
 
 
-def ekstrak_lsb(citra: Image.Image, stego_key: bytes) -> str:
+def lsb_extract(citra: Image.Image, stego_key: bytes) -> str:
     """Mengekstrak header 32-bit (panjang byte) dan payload UTF-8 dari LSB citra."""
     citra_rgb = citra.convert("RGB")
     arr = np.array(citra_rgb, dtype=np.uint8)
@@ -58,18 +60,23 @@ def ekstrak_lsb(citra: Image.Image, stego_key: bytes) -> str:
     if total_slot < 32:
         return ""
 
-    # Baca 32 bit header pertama untuk mendapatkan panjang_byte
-    posisi_header = _urutan_posisi_lsb(total_slot, 32, stego_key)
-    header_bytes = np.packbits(flat[posisi_header] & 1)
-    panjang_byte = int(header_bytes.view(">u4")[0])
-    total_bit = 32 + (panjang_byte * 8)
+    # Baca 32 bit pertama untuk tahu berapa panjang pesan yang tersimpan
+    posisi_header = _lsb_position(total_slot, 32, stego_key)
+    header_bits = flat[posisi_header] & 1
+    header_bytes = np.packbits(header_bits)
 
-    if panjang_byte <= 0 or total_bit > total_slot:
+    panjang_byte = int(header_bytes.view(">u4")[0])
+    panjang_bit = panjang_byte * 8
+    total_bit = 32 + panjang_bit
+
+    # Batalkan jika panjang pesan tidak wajar atau melebihi kapasitas gambar
+    if panjang_bit <= 0 or total_bit > total_slot:
         return ""
 
-    # Ekstrak payload sesuai urutan PRNG
-    posisi_semua = _urutan_posisi_lsb(total_slot, total_bit, stego_key)
+    # Ambil posisi bit isi pesan (setelah 32 bit header) lalu ubah kembali jadi teks
+    posisi_semua = _lsb_position(total_slot, total_bit, stego_key)
     posisi_payload = posisi_semua[32:]
-    packed_bytes = np.packbits(flat[posisi_payload] & 1)
+    payload_bits = flat[posisi_payload] & 1
+    packed_bytes = np.packbits(payload_bits)
 
     return packed_bytes.tobytes().decode("utf-8", errors="replace")
