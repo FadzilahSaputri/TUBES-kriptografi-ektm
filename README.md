@@ -7,25 +7,28 @@ Proyek ini mengimplementasikan sistem penerbitan dan verifikasi keaslian Kartu T
 ## Arsitektur & Fitur Utama
 
 1. **Web Penerbit (`web-penerbit/`)**
-   * Pembangkitan dan pemuatan pasangan kunci RSA-2048 (`.pem`) serta *Stego Key* 32-byte (64 karakter *hex*).
+   * Input langsung Private Key RSA-2048 berbasis parameter angka `(n, d)` (tanpa PEM/unggah file kunci/generate) serta *Kunci Steganografi* 32-byte (64 karakter *hex*).
    * Penandatanganan digital *plaintext* berformat `NIM|Nama` menggunakan RSA-PSS dan SHA-256.
-   * Penyisipan *payload* (`NIM|Nama|Signature_Base64`) ke kanal RGB citra e-KTM menggunakan urutan posisi acak deterministik (*Randomized LSB*).
-   * Ekspor citra e-KTM terproteksi dalam format *lossless* `.png`.
+   * Penyisipan *payload* (`NIM|Nama|Signature_Hex`) ke kanal RGB citra e-KTM menggunakan urutan posisi acak deterministik (*Randomized LSB*).
+   * Evaluasi kualitas citra (MSE, PSNR, dan Histogram RGB) serta ekspor citra e-KTM terproteksi dalam format *lossless* `.png`.
 
 2. **Web Verifikator (`web-verifikator/`)**
-   * Ekstraksi *payload* dari citra e-KTM terproteksi menggunakan *Stego Key*.
-   * Verifikasi keaslian tanda tangan digital menggunakan `public_key.pem` dari SIAKAD.
+   * Input langsung Public Key RSA-2048 berbasis parameter angka `(e, n)` dan *Kunci Steganografi* 32-byte (64 karakter *hex*) tanpa unggah file kunci (nilai default sudah tersedia untuk pengujian).
+   * Ekstraksi *payload* dari citra e-KTM terproteksi menggunakan *Kunci Steganografi*.
+   * Verifikasi keaslian tanda tangan digital menggunakan `Eksponen Publik (e)` dan `Modulus (n)` dari SIAKAD.
 
 ## Struktur Proyek
 
 ```text
 TUBES-kriptografi-ektm/
 ├── web-penerbit/
-│   ├── app_penerbit.py       
-│   └── core_penerbit.py      
-├── web-verifikator/          
-├── .gitignore                
-├── requirements.txt          
+│   ├── app_penerbit.py
+│   └── core_penerbit.py
+├── web-verifikator/
+│   ├── app_verifikator.py
+│   └── core_verifikator.py
+├── .gitignore
+├── requirements.txt
 └── README.md
 ```
 
@@ -34,13 +37,15 @@ TUBES-kriptografi-ektm/
 
 1. **Clone repositori**
 ```bash
-git clone [https://github.com/FadzilahSaputriTUBES-kriptografi-ektm.git](https://github.com/FadzilahSaputri/TUBES-kriptografi-ektm.git)
+git clone https://github.com/FadzilahSaputri/TUBES-kriptografi-ektm.git
 cd TUBES-kriptografi-ektm
 ```
 
 2. **Buat dan aktifkan virtual environment**
 ```bash
 python -m venv .venv
+# macOS / Linux:
+source .venv/bin/activate
 # Windows (PowerShell):
 .\.venv\Scripts\Activate.ps1
 # Windows (CMD):
@@ -54,19 +59,19 @@ pip install -r requirements.txt
 ```
 
 
-4. **Jalankan Web Penerbit**
-    
-    * Web Penerbit
-    ```bash
-    streamlit run web-penerbit/app_penerbit.py
-    ```
-    * Web Verifikator (setelah file aplikasi verifikator tersedia di folder web-verifikator/):
-    ```bash
-    streamlit run web-verifikator/app_verifikator.py
-    ```
+4. **Jalankan Aplikasi**
+
+   * Web Penerbit
+   ```bash
+   streamlit run web-penerbit/app_penerbit.py
+   ```
+   * Web Verifikator
+   ```bash
+   streamlit run web-verifikator/app_verifikator.py
+   ```
 
 ## Catatan Keamanan & Pengujian
-* Manajemen kunci: Simpan `private_key.pem` secara rahasia di sisi penerbit dan jangan unggah ke repositori. Bagikan hanya `public_key.pem` dan `stego_key.txt` ke pihak verifikator.
+* Manajemen kunci: Simpan nilai `Eksponen Privat (d)` secara rahasia di sisi penerbit. Bagikan hanya nilai `Eksponen Publik (e)`, `Modulus (n)`, dan `Kunci Steganografi` (64 karakter hex) ke pihak verifikator.
 
 * Pengiriman citra: Kirim berkas `ktm_stego_*.png` sebagai Dokumen (bukan Foto) agar kompresi gambar tidak merusak bit LSB.
 
